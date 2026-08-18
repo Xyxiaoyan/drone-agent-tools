@@ -1,70 +1,57 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-LangChain 适配器示例
-====================
+"""LangChain StructuredTool adapter generated from ``manifest.json``."""
 
-用法：
-    from adapters.langchain_adapter import build_drone_tools
-    tools = build_drone_tools()
-    agent = create_react_agent(llm, tools, prompt)
+from __future__ import annotations
 
-依赖：
-    pip install langchain langchain-openai pymavlink
-"""
+import json
+from typing import Any
 
-import os
-import sys
+from langchain_core.tools import StructuredTool
+from pydantic import Field, create_model
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from adapters.generic import call_tool, load_manifest
 
-from langchain_core.tools import tool  # noqa: E402
-
-from adapters.generic import call_tool, load_manifest  # noqa: E402
+JSON_TYPES: dict[str, Any] = {
+    "string": str,
+    "number": float,
+    "integer": int,
+    "boolean": bool,
+    "object": dict[str, Any],
+    "array": list[dict[str, Any]],
+}
 
 
-def build_drone_tools() -> list:
-    """从 manifest.json 动态生成 LangChain @tool 列表。
-
-    每个 manifest 工具 → 一个 LangChain tool，docstring 取自
-    manifest description，执行统一走 generic.call_tool()。
-    """
-    manifest = load_manifest()
-    tools = []
-
-    for entry in manifest["tools"]:
-        fn = entry["function"]
-        name = fn["name"]
-        desc = fn["description"]
-        props = fn.get("parameters", {}).get("properties", {})
-        required = fn.get("parameters", {}).get("required", [])
-
-        param_docs = "\n".join(
-            f"    {p}: {info.get('type', 'any')} — {info.get('description', '')}"
-            for p, info in props.items()
+def _argument_model(tool_name: str, schema: dict[str, Any]) -> type:
+    required = set(schema.get("required", []))
+    fields: dict[str, Any] = {}
+    for name, definition in schema.get("properties", {}).items():
+        annotation = JSON_TYPES.get(definition.get("type", "object"), Any)
+        default = ... if name in required else definition.get("default", None)
+        fields[name] = (
+            annotation,
+            Field(default=default, description=definition.get("description", "")),
         )
-        if param_docs:
-            param_docs = "\nArgs:\n" + param_docs
+    return create_model(f"{tool_name.title().replace('_', '')}Input", **fields)
 
-        # 闭包捕获 name
-        def _make(tool_name):
-            def _run(**kwargs) -> str:
-                import json
-                result = call_tool(tool_name, kwargs)
-                return json.dumps(result, ensure_ascii=False)
-            return _run
 
-        fn_impl = _make(name)
-        fn_impl.__name__ = name
-        fn_impl.__doc__ = f"{desc}{param_docs}"
+def build_drone_tools() -> list[StructuredTool]:
+    tools: list[StructuredTool] = []
+    for entry in load_manifest()["tools"]:
+        function = entry["function"]
+        tool_name = function["name"]
 
-        tools.append(tool(fn_impl, return_direct=False))
+        def make_runner(name: str):
+            def run(**kwargs: Any) -> str:
+                return json.dumps(call_tool(name, kwargs), ensure_ascii=False, default=str)
 
+            return run
+
+        tools.append(
+            StructuredTool.from_function(
+                func=make_runner(tool_name),
+                name=tool_name,
+                description=function["description"],
+                args_schema=_argument_model(tool_name, function["parameters"]),
+                return_direct=False,
+            )
+        )
     return tools
-
-
-if __name__ == "__main__":
-    # 快速自检：打印生成的工具
-    for t in build_drone_tools():
-        req = getattr(t, "args", {})
-        print(f"- {t.name}: required={list(req.keys())[:3]}...")

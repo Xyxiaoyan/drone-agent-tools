@@ -1,265 +1,195 @@
 {
   "name": "drone-agent-tools",
-  "version": "1.0.0",
-  "description": "Universal drone control/debug toolset for any LLM agent framework (OpenAI function calling format)",
-  "protocol": {
-    "type": "stdio-json",
-    "invocation": "echo '<request-json>' | python bridge.py",
-    "request": "single-line JSON object with 'action' field",
-    "response": "single-line JSON object: {ok: bool, data?: object, error?: string, code?: string}",
-    "dangerous_actions_require": "\"confirm\": true in request"
+  "version": "2.0.0",
+  "description": "Safe drone diagnostics, preflight checks, log analysis, and audited parameter changes",
+  "safety": {
+    "flight_control_tools": false,
+    "parameter_changes": "prepare -> exact confirmation -> stale-value check -> write -> readback",
+    "automatic_rollback": true
   },
   "tools": [
     {
       "type": "function",
       "function": {
-        "name": "drone_get_info",
-        "description": "Connect to the drone and get summary info: autopilot type (ArduPilot/PX4), armed state, flight mode, battery, GPS status. Always call this FIRST when starting a drone session.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {
-              "type": "string",
-              "description": "MAVLink connection string. Examples: 'udp:127.0.0.1:14550' (GCS/SITL), 'serial:COM3:115200' (USB), 'tcp:192.168.1.10:5760' (WiFi)",
-              "default": "udp:127.0.0.1:14550"
-            }
-          }
-        },
-        "x-action": "get_info"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_telemetry",
-        "description": "Read full drone telemetry: position (lat/lon/alt), attitude (roll/pitch/yaw), velocity, battery, GPS detail, VFR HUD. Use for debugging and status monitoring.",
+        "name": "drone_get_context",
+        "description": "Read vehicle identity, armed state, flight mode, battery, and GPS. Call this first in a vehicle session.",
+        "x-action": "get_context",
         "parameters": {
           "type": "object",
           "properties": {
             "connect": {"type": "string", "default": "udp:127.0.0.1:14550"}
           }
-        },
-        "x-action": "telemetry"
+        }
       }
     },
     {
       "type": "function",
       "function": {
-        "name": "drone_preflight",
-        "description": "Run pre-flight safety checks: GPS 3D lock, satellite count, HDOP, battery level, sensor health. Returns {ok: bool, issues: []}. MUST be called and pass before any arming/takeoff.",
+        "name": "drone_run_preflight",
+        "description": "Run read-only GPS, battery, sensor, armed-state, and safety-parameter checks.",
+        "x-action": "preflight",
         "parameters": {
           "type": "object",
           "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"}
+            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
+            "include_parameter_checks": {"type": "boolean", "default": true}
           }
-        },
-        "x-action": "preflight"
+        }
       }
     },
     {
       "type": "function",
       "function": {
-        "name": "drone_arm",
-        "description": "DANGEROUS: Arm the drone motors. Requires user confirmation. Pre-flight check must pass first. If any check fails, ask user before using force=true.",
+        "name": "drone_read_parameter",
+        "description": "Read one flight-controller parameter by exact name.",
+        "x-action": "read_param",
         "parameters": {
           "type": "object",
           "properties": {
             "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "confirm": {"type": "boolean", "description": "Must be true (user confirmed)"},
-            "force": {"type": "boolean", "description": "Skip safety checks. Only with explicit user approval.", "default": false}
-          },
-          "required": ["confirm"]
-        },
-        "x-action": "arm"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_disarm",
-        "description": "Disarm the drone motors immediately (safety action, no confirmation needed).",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"}
-          }
-        },
-        "x-action": "disarm"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_takeoff",
-        "description": "DANGEROUS: Take off to specified altitude. Requires user confirmation. Arms first if needed. Pre-flight must pass.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "confirm": {"type": "boolean", "description": "Must be true (user confirmed)"},
-            "alt_m": {"type": "number", "description": "Target altitude in meters", "default": 10}
-          },
-          "required": ["confirm", "alt_m"]
-        },
-        "x-action": "takeoff"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_land",
-        "description": "DANGEROUS: Command the drone to land at current position. Requires user confirmation.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "confirm": {"type": "boolean"}
-          },
-          "required": ["confirm"]
-        },
-        "x-action": "land"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_rtl",
-        "description": "DANGEROUS: Return to launch (home) point. Requires user confirmation.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "confirm": {"type": "boolean"}
-          },
-          "required": ["confirm"]
-        },
-        "x-action": "rtl"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_goto",
-        "description": "DANGEROUS: Fly to a GPS coordinate at given altitude (guided mode). Requires user confirmation. Drone must be armed and in a guided-capable mode (GUIDED for ArduPilot, OFFBOARD for PX4).",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "confirm": {"type": "boolean"},
-            "lat": {"type": "number", "description": "Target latitude (decimal degrees)"},
-            "lon": {"type": "number", "description": "Target longitude (decimal degrees)"},
-            "alt_m": {"type": "number", "description": "Target relative altitude in meters", "default": 50}
-          },
-          "required": ["confirm", "lat", "lon"]
-        },
-        "x-action": "goto"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_get_mode",
-        "description": "Read current flight mode and base mode flags (armed/guided/manual/stabilize).",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"}
-          }
-        },
-        "x-action": "get_mode"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_set_mode",
-        "description": "DANGEROUS: Set flight mode (GUIDED, LOITER, ALT_HOLD, AUTO, RTL, STABILIZE, ...). Requires user confirmation. Available modes depend on autopilot.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "confirm": {"type": "boolean"},
-            "mode": {"type": "string", "description": "Mode name, e.g. 'GUIDED', 'LOITER', 'AUTO'"}
-          },
-          "required": ["confirm", "mode"]
-        },
-        "x-action": "set_mode"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_read_param",
-        "description": "Read a single flight controller parameter by name. Examples: 'WPNAV_SPEED', 'EKF2_AID_MASK', 'ARMING_CHECK'.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "name": {"type": "string", "description": "Parameter name"}
+            "name": {"type": "string"}
           },
           "required": ["name"]
-        },
-        "x-action": "read_param"
+        }
       }
     },
     {
       "type": "function",
       "function": {
-        "name": "drone_write_param",
-        "description": "DANGEROUS: Write a flight controller parameter. Requires user confirmation. Parameter takes effect immediately (some require reboot). Always read current value first.",
+        "name": "drone_search_parameters",
+        "description": "Search parameter names using a case-insensitive substring.",
+        "x-action": "search_params",
         "parameters": {
           "type": "object",
           "properties": {
             "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "confirm": {"type": "boolean"},
-            "name": {"type": "string"},
-            "value": {"type": "number"}
-          },
-          "required": ["confirm", "name", "value"]
-        },
-        "x-action": "write_param"
-      }
-    },
-    {
-      "type": "function",
-      "function": {
-        "name": "drone_list_params",
-        "description": "List flight controller parameters, optionally filtered by substring (e.g. 'EKF2', 'WPNAV', 'ATC'). Use for parameter exploration.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "filter": {"type": "string", "description": "Case-insensitive substring filter", "default": ""}
+            "query": {"type": "string", "default": ""},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100}
           }
-        },
-        "x-action": "list_params"
+        }
       }
     },
     {
       "type": "function",
       "function": {
-        "name": "drone_raw_command",
-        "description": "DANGEROUS: Send a raw MAVLink COMMAND_LONG. For advanced debugging only. command is a MAV_CMD name like 'MAV_CMD_DO_CHANGE_SPEED' or a numeric code. Requires user confirmation.",
+        "name": "drone_export_parameters",
+        "description": "Export a timestamped parameter snapshot into the server-managed data directory.",
+        "x-action": "export_params",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"}
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "drone_diagnose_parameters",
+        "description": "Evaluate current parameters with conservative deterministic safety rules. Does not write parameters.",
+        "x-action": "diagnose_params",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"}
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "drone_analyze_log",
+        "description": "Analyze a local DataFlash .bin, MAVLink .tlog/.log, or PX4 .ulg file. Returns evidence and possible causes, never automatic writes.",
+        "x-action": "analyze_log",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {"type": "string", "description": "Local path visible to the tool server"}
+          },
+          "required": ["path"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "drone_prepare_parameter_changes",
+        "description": "Prepare an auditable parameter change set without writing. Each change requires name, value, and reason.",
+        "x-action": "prepare_param_changes",
         "parameters": {
           "type": "object",
           "properties": {
             "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
-            "confirm": {"type": "boolean"},
-            "command": {"type": "string", "description": "MAV_CMD name or numeric code"},
-            "params": {
-              "type": "object",
-              "description": "Command params p1..p7 as numbers",
-              "properties": {
-                "p1": {"type": "number"}, "p2": {"type": "number"},
-                "p3": {"type": "number"}, "p4": {"type": "number"},
-                "p5": {"type": "number"}, "p6": {"type": "number"},
-                "p7": {"type": "number"}
+            "changes": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {"type": "string"},
+                  "value": {"type": "number"},
+                  "reason": {"type": "string"},
+                  "risk": {"type": "string", "default": "requires_review"}
+                },
+                "required": ["name", "value", "reason"]
               }
             }
           },
-          "required": ["confirm", "command"]
-        },
-        "x-action": "raw_command"
+          "required": ["changes"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "drone_apply_parameter_changes",
+        "description": "Write a prepared change set after exact confirmation. Refuses stale values or an armed vehicle and automatically rolls back a failed batch.",
+        "x-action": "apply_param_changes",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
+            "change_set_id": {"type": "string"},
+            "confirmation": {"type": "string", "description": "Exact APPLY <change_set_id> phrase returned during preparation"}
+          },
+          "required": ["change_set_id", "confirmation"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "drone_verify_parameter_changes",
+        "description": "Read back every parameter in a change set and verify the expected values.",
+        "x-action": "verify_param_changes",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
+            "change_set_id": {"type": "string"}
+          },
+          "required": ["change_set_id"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "drone_rollback_parameter_changes",
+        "description": "Restore original values from an applied change set after exact confirmation.",
+        "x-action": "rollback_param_changes",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "connect": {"type": "string", "default": "udp:127.0.0.1:14550"},
+            "change_set_id": {"type": "string"},
+            "confirmation": {"type": "string", "description": "Exact ROLLBACK <change_set_id> phrase returned after apply"}
+          },
+          "required": ["change_set_id", "confirmation"]
+        }
       }
     }
   ]
