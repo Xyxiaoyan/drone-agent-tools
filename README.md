@@ -36,7 +36,23 @@ apply changes
 
 可通过环境变量 `DRONE_AGENT_DATA_DIR` 修改数据目录。
 
-## 安装
+## Codex 一键安装（Windows）
+
+本仓库已经打包为 repo Marketplace 中的 Codex Plugin。在 Codex 终端执行一次：
+
+```powershell
+codex plugin marketplace add Xyxiaoyan/drone-agent-tools
+```
+
+重启 Codex 后，`Drone Agent Tools` 会按 Marketplace 策略自动安装并启用。也可以在 Codex 的 Plugins Directory 中找到它并点击安装。
+
+插件自带诊断 Skill 与 MCP 服务。第一次使用会在 `%LOCALAPPDATA%\DroneAgentTools\runtime-v2` 创建隔离 Python 环境并安装运行依赖；此后直接复用。Codex 自带的 Python 会被自动检测，也可以通过 `DRONE_AGENT_PYTHON` 指向 Python 3.10+。首次使用需要访问 Python 包索引。
+
+插件的参数变更记录、快照和导出保存在 `%LOCALAPPDATA%\DroneAgentTools\state`。只有参数应用与回滚工具要求 Codex 运行时批准，并且服务端仍会再次要求精确确认短语。
+
+当前的一键启动器针对 Windows Codex Desktop/QGC 工作流。macOS 与 Linux 可继续使用下面的 Python/MCP 安装方式。
+
+## Python 包安装
 
 ```bash
 pip install -e .
