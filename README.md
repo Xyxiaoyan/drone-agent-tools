@@ -38,7 +38,13 @@ apply changes
 
 ## Codex 一键安装（Windows）
 
-本仓库已经打包为 repo Marketplace 中的 Codex Plugin。在 Codex 终端执行一次：
+本仓库已经打包为 repo Marketplace 中的 Codex Plugin。PR 合并前可以直接安装当前发布分支：
+
+```powershell
+codex plugin marketplace add Xyxiaoyan/drone-agent-tools --ref agent/safe-diagnostics-v1
+```
+
+合并到 `main` 后使用稳定安装命令：
 
 ```powershell
 codex plugin marketplace add Xyxiaoyan/drone-agent-tools
