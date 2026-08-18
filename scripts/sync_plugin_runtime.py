@@ -14,6 +14,7 @@ RUNTIME_FILES = (
     Path("drone_agent/backend.py"),
     Path("drone_agent/change_sets.py"),
     Path("drone_agent/log_analysis.py"),
+    Path("drone_agent/pid_analysis.py"),
     Path("drone_agent/rules.py"),
     Path("drone_agent/service.py"),
 )

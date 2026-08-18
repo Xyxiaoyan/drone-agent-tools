@@ -1,7 +1,7 @@
 {
   "name": "drone-agent-tools",
-  "version": "2.0.0",
-  "description": "Safe drone diagnostics, preflight checks, log analysis, and audited parameter changes",
+  "version": "2.1.0",
+  "description": "Safe drone diagnostics, native PID analysis, preflight checks, and audited parameter changes",
   "safety": {
     "flight_control_tools": false,
     "parameter_changes": "prepare -> exact confirmation -> stale-value check -> write -> readback",
@@ -109,6 +109,37 @@
             "path": {"type": "string", "description": "Local path visible to the tool server"}
           },
           "required": ["path"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "drone_analyze_pid_log",
+        "description": "Analyze native ArduPilot/PX4 rate-controller tracking, step response, spectra, controller limits, and throttle-frequency evidence. Never writes parameters.",
+        "x-action": "analyze_pid_log",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {"type": "string", "description": "Local ArduPilot DataFlash .bin/.log or PX4 ULog .ulg path visible to the tool server"}
+          },
+          "required": ["path"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "drone_compare_pid_logs",
+        "description": "Compare PID tracking evidence from equivalent baseline and candidate ArduPilot/PX4 logs. Never writes parameters.",
+        "x-action": "compare_pid_logs",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "baseline_path": {"type": "string", "description": "Local baseline log path"},
+            "candidate_path": {"type": "string", "description": "Local candidate log path"}
+          },
+          "required": ["baseline_path", "candidate_path"]
         }
       }
     },

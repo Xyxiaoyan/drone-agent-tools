@@ -5,6 +5,7 @@
 - 飞行前检查
 - 参数读取、搜索、导出与保守诊断
 - DataFlash、TLog、ULog 离线日志分析
+- ArduPilot/PX4 原生 PID 跟踪、阶跃响应、频谱与双日志对比
 - 可审计、可验证、可回滚的参数变更集
 
 项目**不提供**解锁、起飞、降落、返航、航点飞行或原始 MAVLink 控制工具。
@@ -107,6 +108,8 @@ echo '{"action":"get_context"}' | python bridge.py
 echo '{"action":"preflight"}' | python bridge.py
 echo '{"action":"search_params","query":"BATT"}' | python bridge.py
 echo '{"action":"analyze_log","path":"flight.bin"}' | python bridge.py
+echo '{"action":"analyze_pid_log","path":"flight.bin"}' | python bridge.py
+echo '{"action":"compare_pid_logs","baseline_path":"before.bin","candidate_path":"after.bin"}' | python bridge.py
 ```
 
 持久会话模式使用一行一个 JSON 请求，可以复用 MAVLink 连接：
@@ -196,6 +199,8 @@ for tool_call in response.choices[0].message.tool_calls:
 | `drone_export_parameters` | 否 | 保存完整参数快照 |
 | `drone_diagnose_parameters` | 否 | 运行确定性的保守安全规则 |
 | `drone_analyze_log` | 否 | 离线日志分析 |
+| `drone_analyze_pid_log` | 否 | 原生速率 PID 跟踪、阶跃、频谱和油门频率分析 |
+| `drone_compare_pid_logs` | 否 | 对比等价测试条件下的两份 PID 日志 |
 | `drone_prepare_parameter_changes` | 否 | 生成持久变更集 |
 | `drone_apply_parameter_changes` | **是** | 确认、快照、写入、回读、失败回滚 |
 | `drone_verify_parameter_changes` | 否 | 再次回读验证 |
@@ -205,12 +210,36 @@ for tool_call in response.choices[0].message.tool_calls:
 
 日志分析输出结构化指标、证据和可能原因，但不会直接生成或执行 PID/滤波器写入。机械振动、电机或桨叶问题应优先通过机械检查处理，不能用参数修改掩盖。
 
-第一版指标包括：
+通用日志指标包括：
 
 - IMU 加速度 RMS、峰值和 clipping
 - GPS 3D Fix、卫星数和 HDOP
 - 电池最低电压和最低剩余电量
 - 错误/事件记录数量
+
+## 原生 Python PID 分析
+
+PID 分析器是本项目的 MIT 许可原生实现，不复制 PIDtoolbox/PIDscope 的 GPL 源码，也不依赖
+MATLAB。它直接读取飞控原生日志字段：
+
+- ArduPilot：`PIDR`、`PIDP`、`PIDY` 的目标/实际角速度、P/I/D/FF、限制标志；油门使用
+  `MOTB.ThrOut`，并兼容 `CTUN.ThO`
+- PX4：对齐 `vehicle_rates_setpoint` 与 `vehicle_angular_velocity`，读取
+  `rate_ctrl_status` 积分器状态；油门使用 `thrust_body`，必要时兼容 `actuator_motors`
+  （旧版 ULog 兼容 `vehicle_attitude` 速率、标量 `thrust` 和 `actuator_outputs`）
+
+每个 Roll/Pitch/Yaw 轴输出：
+
+- 样本率、持续时间、最大时间缺口和数据充分性
+- RMS/MAE/P95/峰值跟踪误差、偏置、目标-实际相关性和控制器限制比例
+- 自动检测的目标速率阶跃、10–90% 上升时间、过冲、5% 调节时间和稳态误差
+- 纯 Python Hann 窗 FFT、Nyquist 上限、主峰与频带能量
+- 基于滑动频谱窗口的油门-频率相对功率矩阵
+- 等价飞行条件下的 baseline/candidate 双日志误差对比
+
+PX4 默认日志通常不包含完整 P/D 输出分项；分析器会将其标为不可用，不做反推。频谱也不会解释
+Nyquist 频率以上的内容。详细速率控制分析应使用飞控推荐的高采样日志配置，并确保两次对比飞行的
+机动、载荷、电池、天气和日志配置可比。
 
 ## 测试
 
@@ -227,7 +256,7 @@ python -m unittest discover -v
 ## 当前限制
 
 - 第一版安全参数规则以 ArduPilot 常见安全项为主；未知固件不会猜测参数语义。
-- PID、滤波器和 EKF 参数不会仅根据当前参数值自动推荐。
+- PID、滤波器和 EKF 参数不会根据日志自动生成或写入；分析结果只提供可审计证据。
 - `MAV_PARAM_TYPE_REAL32` 仍是初版写入路径；不同参数协议和类型需要继续扩展。
 - HTTP 模式暂无鉴权，只适合可信本机环境。
 - 飞前检查是诊断辅助，不能替代固件自身的 arming checks 和人工检查清单。

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drone-agent-tools"
-version = "2.0.0"
+version = "2.1.0"
 description = "Safe MAVLink diagnostics, log analysis, preflight checks, and audited parameter changes"
 readme = "README.md"
 requires-python = ">=3.10"

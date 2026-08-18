@@ -11,6 +11,7 @@ from typing import Any
 from .backend import DEFAULT_CONNECTION, BackendError, PymavlinkBackend, VehicleBackend
 from .change_sets import ChangeSetError, ChangeSetStore, utc_now, validate_parameter_name
 from .log_analysis import LogAnalysisError, analyze_log
+from .pid_analysis import analyze_pid_log, compare_pid_logs
 from .rules import diagnose_parameters as run_parameter_rules
 
 
@@ -373,6 +374,8 @@ SAFE_ACTIONS = {
     "export_params",
     "diagnose_params",
     "analyze_log",
+    "analyze_pid_log",
+    "compare_pid_logs",
     "prepare_param_changes",
     "apply_param_changes",
     "verify_param_changes",
@@ -394,6 +397,15 @@ def dispatch_request(request: dict[str, Any], registry: ServiceRegistry) -> dict
     try:
         if action == "analyze_log":
             return {"ok": True, "data": analyze_log(request.get("path", ""))}
+        if action == "analyze_pid_log":
+            return {"ok": True, "data": analyze_pid_log(request.get("path", ""))}
+        if action == "compare_pid_logs":
+            return {
+                "ok": True,
+                "data": compare_pid_logs(
+                    request.get("baseline_path", ""), request.get("candidate_path", "")
+                ),
+            }
 
         service = registry.get(request.get("connect", DEFAULT_CONNECTION))
         if action == "get_context":

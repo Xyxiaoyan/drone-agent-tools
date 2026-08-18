@@ -1,0 +1,20 @@
+{
+  "name": "drone-agent-tools",
+  "interface": {
+    "displayName": "Drone Agent Tools"
+  },
+  "plugins": [
+    {
+      "name": "drone-agent-tools",
+      "source": {
+        "source": "local",
+        "path": "./plugins/drone-agent-tools"
+      },
+      "policy": {
+        "installation": "INSTALLED_BY_DEFAULT",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

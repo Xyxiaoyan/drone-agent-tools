@@ -1,6 +1,6 @@
 ---
 name: drone-diagnostics
-description: Safely inspect a MAVLink drone, run preflight checks, analyze DataFlash/TLog/ULog files, review parameters, and perform explicitly confirmed parameter changes with verification or rollback. Use for ArduPilot/PX4 safety diagnosis, flight-log review, or conservative tuning; never use it for arming, takeoff, landing, navigation, or direct flight control.
+description: Safely inspect a MAVLink drone, run preflight checks, analyze native ArduPilot/PX4 PID evidence and other flight-log data, review parameters, and perform explicitly confirmed parameter changes with verification or rollback. Use for ArduPilot/PX4 safety diagnosis, PID log comparison, flight-log review, or conservative tuning; never use it for arming, takeoff, landing, navigation, or direct flight control.
 ---
 
 # Drone Diagnostics
@@ -11,7 +11,10 @@ Use the `drone_diagnostics` MCP tools for all vehicle and log operations. Keep t
 
 - For a live vehicle status question, call `get_vehicle_context` first.
 - For a flight-readiness question, call `run_preflight_check` and report blockers before warnings.
-- For a log file, call `analyze_flight_log`; separate measured evidence from possible causes.
+- For a general log review, call `analyze_flight_log`; separate measured evidence from possible causes.
+- For rate-controller behavior, call `analyze_pid_flight_log`. Use
+  `compare_pid_flight_logs` only for flights with comparable maneuvers, payload, battery, weather,
+  and logging profiles.
 - For parameter review, use `diagnose_parameters`, `search_parameters`, and `read_parameter` without writing.
 - For a requested parameter change, follow the guarded write workflow below.
 
@@ -27,6 +30,10 @@ When analyzing logs:
 - Label hypotheses as possible causes, not conclusions.
 - Recommend mechanical inspection before tuning when vibration, clipping, propulsion, or frame problems are plausible.
 - Do not derive or write PID, filter, or EKF values from summary metrics alone.
+- Treat the PID analyzer's rate tracking, step response, spectra, throttle-frequency matrix, data
+  quality, and controller-limit flags as evidence. Do not infer unavailable PX4 P/D contributions.
+- Do not interpret energy above the reported Nyquist frequency or treat a comparison verdict as
+  proof that the aircraft is safe.
 
 ## Guarded parameter writes
 

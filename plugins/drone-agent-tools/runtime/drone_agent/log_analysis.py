@@ -247,13 +247,16 @@ def _iter_ulog(path: Path) -> Iterator[dict[str, Any]]:
                 continue
             length = len(dataset.data[keys[0]])
             for index in range(length):
-                record: dict[str, Any] = {"type": dataset.name.upper()}
+                record: dict[str, Any] = {
+                    "type": dataset.name.upper(),
+                    "_multi_id": int(getattr(dataset, "multi_id", 0)),
+                }
                 for key in keys:
                     value = dataset.data[key][index]
                     try:
                         record[key] = value.item()
-                    except AttributeError:
-                        record[key] = value
+                    except (AttributeError, ValueError):
+                        record[key] = value.tolist() if hasattr(value, "tolist") else value
                 yield record
     except Exception as exc:
         raise LogAnalysisError(f"failed to parse {path.name}: {exc}") from exc

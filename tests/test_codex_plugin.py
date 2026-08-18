@@ -20,7 +20,7 @@ class CodexPluginTests(unittest.TestCase):
         )
 
         self.assertEqual(manifest["name"], "drone-agent-tools")
-        self.assertEqual(manifest["version"], "2.0.0")
+        self.assertTrue(manifest["version"].startswith("2.1.0"))
         self.assertEqual(manifest["mcpServers"], "./.mcp.json")
         self.assertEqual(marketplace["name"], "drone-agent-tools")
         self.assertEqual(

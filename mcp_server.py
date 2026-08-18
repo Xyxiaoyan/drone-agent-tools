@@ -79,6 +79,20 @@ def analyze_flight_log(path: str) -> str:
 
 
 @mcp.tool()
+def analyze_pid_flight_log(path: str) -> str:
+    """Analyze native ArduPilot/PX4 rate PID tracking, steps, and spectra offline."""
+    return _call("analyze_pid_log", path=path)
+
+
+@mcp.tool()
+def compare_pid_flight_logs(baseline_path: str, candidate_path: str) -> str:
+    """Compare rate PID evidence from equivalent baseline and candidate flight logs."""
+    return _call(
+        "compare_pid_logs", baseline_path=baseline_path, candidate_path=candidate_path
+    )
+
+
+@mcp.tool()
 def prepare_parameter_changes(
     changes: list[dict[str, Any]], connect: str = DEFAULT_CONNECTION
 ) -> str:
