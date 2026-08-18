@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "drone_diagnostics": {
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts/launch_mcp.ps1"
+      ],
+      "cwd": ".",
+      "startup_timeout_sec": 300,
+      "tool_timeout_sec": 180,
+      "default_tools_approval_mode": "auto",
+      "tools": {
+        "apply_parameter_changes": {
+          "approval_mode": "prompt"
+        },
+        "rollback_parameter_changes": {
+          "approval_mode": "prompt"
+        }
+      }
+    }
+  }
+}

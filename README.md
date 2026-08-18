@@ -1,67 +1,89 @@
 # Drone Agent Tools
 
-框架无关的无人机调试/控制工具集。一套核心逻辑（pymavlink），三种接入协议，适配任何 LLM Agent 框架。
+面向现有 LLM Agent 的无人机安全诊断与调参工具服务。第一版只覆盖：
 
-## 目录结构
+- 飞行前检查
+- 参数读取、搜索、导出与保守诊断
+- DataFlash、TLog、ULog 离线日志分析
+- ArduPilot/PX4 原生 PID 跟踪、阶跃响应、频谱与双日志对比
+- 可审计、可验证、可回滚的参数变更集
 
+项目**不提供**解锁、起飞、降落、返航、航点飞行或原始 MAVLink 控制工具。
+
+## 安全边界
+
+只有 `apply_parameter_changes` 和 `rollback_parameter_changes` 会修改飞控参数。写入流程由服务端强制执行：
+
+```text
+prepare changes
+      │ 读取并保存原值
+      ▼
+返回 change_set_id + 精确确认短语
+      │
+      ▼
+apply changes
+      ├─ 拒绝已解锁飞行器
+      ├─ 校验飞行器身份
+      ├─ 校验参数原值没有漂移
+      ├─ 保存快照
+      ├─ 逐项写入和回读
+      └─ 任一项失败则自动回滚已写项目
 ```
-drone-agent-tools/
-├── bridge.py                  # 核心：JSON stdio 桥接层（任何能跑命令的 Agent 都能用）
-├── manifest.json              # 工具清单（OpenAI function calling 格式，通用标准）
-├── mcp_server.py              # MCP 协议服务器（Claude/Cursor/Trae/Continue 原生支持）
-└── adapters/
-    ├── generic.py             # 通用适配器：manifest → 任意框架 + call_tool() 执行入口
-    └── langchain_adapter.py   # LangChain @tool 生成示例
+
+变更集默认 30 分钟过期，持久化在 `~/.drone-agent/change-sets/`。参数备份和导出分别保存在：
+
+- `~/.drone-agent/snapshots/`
+- `~/.drone-agent/parameter-exports/`
+
+可通过环境变量 `DRONE_AGENT_DATA_DIR` 修改数据目录。
+
+## Codex 一键安装（Windows）
+
+本仓库已经打包为 repo Marketplace 中的 Codex Plugin。PR 合并前可以直接安装当前发布分支：
+
+```powershell
+codex plugin marketplace add Xyxiaoyan/drone-agent-tools --ref agent/safe-diagnostics-v1
 ```
 
-## 安装
+合并到 `main` 后使用稳定安装命令：
+
+```powershell
+codex plugin marketplace add Xyxiaoyan/drone-agent-tools
+```
+
+重启 Codex 后，`Drone Agent Tools` 会按 Marketplace 策略自动安装并启用。也可以在 Codex 的 Plugins Directory 中找到它并点击安装。
+
+插件自带诊断 Skill 与 MCP 服务。第一次使用会在 `%LOCALAPPDATA%\DroneAgentTools\runtime-v2` 创建隔离 Python 环境并安装运行依赖；此后直接复用。Codex 自带的 Python 会被自动检测，也可以通过 `DRONE_AGENT_PYTHON` 指向 Python 3.10+。首次使用需要访问 Python 包索引。
+
+插件的参数变更记录、快照和导出保存在 `%LOCALAPPDATA%\DroneAgentTools\state`。只有参数应用与回滚工具要求 Codex 运行时批准，并且服务端仍会再次要求精确确认短语。
+
+当前的一键启动器针对 Windows Codex Desktop/QGC 工作流。macOS 与 Linux 可继续使用下面的 Python/MCP 安装方式。
+
+## Python 包安装
 
 ```bash
-pip install pymavlink          # bridge 必需
-pip install mcp                # 仅 mcp_server.py 需要
+pip install -e .
 ```
 
-## 三种接入方式
-
-### 方式 1：JSON stdio（万能，零依赖框架）
-
-任何能执行 shell 命令的 Agent（自研 Agent、Claude Code、Cursor、Trae、bash 脚本……）都能直接用：
+按使用方式安装可选依赖：
 
 ```bash
-# 请求：单行 JSON 进 stdin → 响应：单行 JSON 出 stdout
-echo '{"action":"get_info"}' | python bridge.py
-echo '{"action":"telemetry"}' | python bridge.py
-echo '{"action":"preflight"}' | python bridge.py
-
-# 危险动作必须显式确认
-echo '{"action":"takeoff","alt_m":10,"confirm":true}' | python bridge.py
-echo '{"action":"land","confirm":true}' | python bridge.py
-
-# 参数
-echo '{"action":"read_param","name":"WPNAV_SPEED"}' | python bridge.py
-echo '{"action":"list_params","filter":"EKF2"}' | python bridge.py
-echo '{"action":"goto","lat":39.9042,"lon":116.4074,"alt_m":50,"confirm":true}' | python bridge.py
-
-# 指定连接方式（默认 udp:127.0.0.1:14550）
-echo '{"action":"get_info","connect":"serial:COM3:115200"}' | python bridge.py
-echo '{"action":"get_info","connect":"tcp:192.168.1.10:5760"}' | python bridge.py
+pip install -e ".[mcp]"         # MCP 服务
+pip install -e ".[ulog]"        # PX4 ULog
+pip install -e ".[langchain]"   # LangChain 适配器
+pip install -e ".[dev]"         # 测试和 lint
 ```
 
-响应格式（永远单行，方便任何语言解析）：
+Python 3.10 及以上版本。DataFlash `.bin`、MAVLink `.tlog/.log` 和实时飞控连接使用 `pymavlink`；PX4 `.ulg` 需要 `pyulog`。
 
-```json
-{"ok": true, "data": {"autopilot": "ArduPilot", "armed": false, ...}}
-{"ok": false, "code": "NEEDS_CONFIRMATION", "error": "..."}
-```
+## MCP 接入
 
-### 方式 2：MCP 协议（推荐给 MCP 客户端）
-
-Claude Desktop / Cursor / Trae / Cline / Continue 等 MCP 客户端直接挂载：
+stdio 模式：
 
 ```json
 {
   "mcpServers": {
-    "drone": {
+    "drone-diagnostics": {
       "command": "python",
       "args": ["C:/path/to/drone-agent-tools/mcp_server.py"]
     }
@@ -69,99 +91,176 @@ Claude Desktop / Cursor / Trae / Cline / Continue 等 MCP 客户端直接挂载�
 }
 ```
 
-或远程 HTTP 模式：
+本机 HTTP 模式：
 
 ```bash
-python mcp_server.py --port 8800
-# 客户端连 http://127.0.0.1:8800/mcp
+python mcp_server.py --host 127.0.0.1 --port 8800
 ```
 
-### 方式 3：OpenAI function calling（自研 Agent 主力方式）
+HTTP 服务默认只应监听回环地址。当前版本没有远程身份认证，不应直接暴露到公网或不可信局域网。
 
-`manifest.json` 就是标准 OpenAI tools 格式，DeepSeek/通义/智谱/vLLM 等 OpenAI 兼容 API 全部可用：
+## JSON bridge
+
+单次调用：
+
+```bash
+echo '{"action":"get_context"}' | python bridge.py
+echo '{"action":"preflight"}' | python bridge.py
+echo '{"action":"search_params","query":"BATT"}' | python bridge.py
+echo '{"action":"analyze_log","path":"flight.bin"}' | python bridge.py
+echo '{"action":"analyze_pid_log","path":"flight.bin"}' | python bridge.py
+echo '{"action":"compare_pid_logs","baseline_path":"before.bin","candidate_path":"after.bin"}' | python bridge.py
+```
+
+持久会话模式使用一行一个 JSON 请求，可以复用 MAVLink 连接：
+
+```bash
+python bridge.py --serve
+```
+
+默认连接是 `udp:127.0.0.1:14550`，也可以在每个请求中传入：
+
+```json
+{"action":"get_context","connect":"serial:COM3:115200"}
+```
+
+## OpenAI Function Calling
+
+`manifest.json` 是 OpenAI tools 格式：
 
 ```python
-from adapters.generic import get_openai_tools, call_tool
+import json
 
-tools = get_openai_tools()          # 直接塞进 chat.completions.create(tools=tools)
-resp = client.chat.completions.create(
-    model="deepseek-chat",
-    messages=[...],
+from adapters.generic import call_tool, get_openai_tools
+
+tools = get_openai_tools()
+response = client.chat.completions.create(
+    model="your-model",
+    messages=messages,
     tools=tools,
 )
-for tc in resp.choices[0].message.tool_calls:
-    result = call_tool(tc.function.name, json.loads(tc.function.arguments))
-    # result 已是 dict，含安全闸门校验
+
+for tool_call in response.choices[0].message.tool_calls:
+    result = call_tool(
+        tool_call.function.name,
+        json.loads(tool_call.function.arguments),
+    )
 ```
 
-LangChain 一行接入：
+适配器在进程内维护持久 `ServiceRegistry`，不会为每个工具调用重新启动 bridge。
 
-```python
-from adapters.langchain_adapter import build_drone_tools
-tools = build_drone_tools()         # 直接给 create_react_agent() 用
+## 参数修改示例
+
+第一步只准备变更，不写飞控：
+
+```json
+{
+  "action": "prepare_param_changes",
+  "changes": [
+    {
+      "name": "WPNAV_SPEED",
+      "value": 400,
+      "reason": "在狭小测试场地降低导航速度"
+    }
+  ]
+}
 ```
 
-## 全部动作一览
+返回结果包含类似：
 
-| action | 危险 | 说明 | 关键参数 |
-|--------|------|------|---------|
-| `get_info` | - | 连接概要：飞控类型/解锁状态/模式/电池/GPS | `connect` |
-| `telemetry` | - | 完整遥测：位置/姿态/速度/电池/GPS/VFR | `connect` |
-| `preflight` | - | 起飞前安全检查 → `{ok, issues[]}` | `connect` |
-| `arm` | ⚠️ | 解锁电机 | `confirm`, `force` |
-| `disarm` | - | 上锁（应急安全动作，无需确认） | - |
-| `takeoff` | ⚠️ | 起飞到指定高度 | `alt_m`, `confirm` |
-| `land` | ⚠️ | 原地降落 | `confirm` |
-| `rtl` | ⚠️ | 返航 | `confirm` |
-| `goto` | ⚠️ | 定点飞行（GUIDED/OFFBOARD 模式） | `lat`, `lon`, `alt_m`, `confirm` |
-| `get_mode` | - | 读当前模式 | - |
-| `set_mode` | ⚠️ | 切模式（GUIDED/LOITER/AUTO...） | `mode`, `confirm` |
-| `read_param` | - | 读参数 | `name` |
-| `write_param` | ⚠️ | 写参数 | `name`, `value`, `confirm` |
-| `list_params` | - | 列参数（可过滤） | `filter` |
-| `raw_command` | ⚠️ | 原始 MAVLink COMMAND_LONG | `command`, `params`, `confirm` |
-
-## 安全模型（三层防线）
-
-1. **bridge.py 内置闸门**：危险 action 不带 `"confirm": true` 直接拒绝（`NEEDS_CONFIRMATION`）
-2. **adapters/generic.py 二次校验**：OpenAI function calling 路径独立复检 confirm
-3. **preflight 前置检查**：arm/takeoff 前应先调 `preflight`，检查 GPS 3D 锁定、卫星数、HDOP、电量、传感器健康
-
-建议在你的 Agent 系统提示词中加入：
-
-```
-- 任何 arm/takeoff/land/rtl/goto/set_mode/write_param 调用前，必须先向用户展示参数并获得明确同意，再传 confirm=true
-- arm 或 takeoff 前必须先调用 preflight 且 issues 为空
+```json
+{
+  "change_set_id": "chg_a1b2c3d4e5f6",
+  "status": "prepared",
+  "confirmation": "APPLY chg_a1b2c3d4e5f6"
+}
 ```
 
-## 连接串速查
+用户检查旧值、新值、理由和风险后，才能把该短语原样传给执行工具：
 
-| 场景 | 连接串 |
-|------|--------|
-| QGC/SITL 仿真 | `udp:127.0.0.1:14550` |
-| USB 直连 | `serial:COM3:115200`（Windows）/ `serial:/dev/ttyUSB0:115200`（Linux） |
-| WiFi 数传 | `tcp:192.168.1.10:5760` |
+```json
+{
+  "action": "apply_param_changes",
+  "change_set_id": "chg_a1b2c3d4e5f6",
+  "confirmation": "APPLY chg_a1b2c3d4e5f6"
+}
+```
 
-> 注意：与 QGroundControl 同时使用时，优先通过 QGC 的 UDP 转发端口（14550）连接，
-> 避免与地面站抢占串口。
+成功后响应会返回 `ROLLBACK <change_set_id>` 短语。回滚也要求精确确认，并拒绝已解锁飞行器或已经发生参数漂移的情况。
+
+## 工具列表
+
+| Tool | 修改飞控 | 说明 |
+|---|---:|---|
+| `drone_get_context` | 否 | 飞控、模式、电池、GPS |
+| `drone_run_preflight` | 否 | GPS、电池、传感器、安全参数检查 |
+| `drone_read_parameter` | 否 | 精确读取参数 |
+| `drone_search_parameters` | 否 | 按名称搜索参数 |
+| `drone_export_parameters` | 否 | 保存完整参数快照 |
+| `drone_diagnose_parameters` | 否 | 运行确定性的保守安全规则 |
+| `drone_analyze_log` | 否 | 离线日志分析 |
+| `drone_analyze_pid_log` | 否 | 原生速率 PID 跟踪、阶跃、频谱和油门频率分析 |
+| `drone_compare_pid_logs` | 否 | 对比等价测试条件下的两份 PID 日志 |
+| `drone_prepare_parameter_changes` | 否 | 生成持久变更集 |
+| `drone_apply_parameter_changes` | **是** | 确认、快照、写入、回读、失败回滚 |
+| `drone_verify_parameter_changes` | 否 | 再次回读验证 |
+| `drone_rollback_parameter_changes` | **是** | 恢复变更前参数 |
+
+## 日志分析原则
+
+日志分析输出结构化指标、证据和可能原因，但不会直接生成或执行 PID/滤波器写入。机械振动、电机或桨叶问题应优先通过机械检查处理，不能用参数修改掩盖。
+
+通用日志指标包括：
+
+- IMU 加速度 RMS、峰值和 clipping
+- GPS 3D Fix、卫星数和 HDOP
+- 电池最低电压和最低剩余电量
+- 错误/事件记录数量
+
+## 原生 Python PID 分析
+
+PID 分析器是本项目的 MIT 许可原生实现，不复制 PIDtoolbox/PIDscope 的 GPL 源码，也不依赖
+MATLAB。它直接读取飞控原生日志字段：
+
+- ArduPilot：`PIDR`、`PIDP`、`PIDY` 的目标/实际角速度、P/I/D/FF、限制标志；油门使用
+  `MOTB.ThrOut`，并兼容 `CTUN.ThO`
+- PX4：对齐 `vehicle_rates_setpoint` 与 `vehicle_angular_velocity`，读取
+  `rate_ctrl_status` 积分器状态；油门使用 `thrust_body`，必要时兼容 `actuator_motors`
+  （旧版 ULog 兼容 `vehicle_attitude` 速率、标量 `thrust` 和 `actuator_outputs`）
+
+每个 Roll/Pitch/Yaw 轴输出：
+
+- 样本率、持续时间、最大时间缺口和数据充分性
+- RMS/MAE/P95/峰值跟踪误差、偏置、目标-实际相关性和控制器限制比例
+- 自动检测的目标速率阶跃、10–90% 上升时间、过冲、5% 调节时间和稳态误差
+- 纯 Python Hann 窗 FFT、Nyquist 上限、主峰与频带能量
+- 基于滑动频谱窗口的油门-频率相对功率矩阵
+- 等价飞行条件下的 baseline/candidate 双日志误差对比
+
+PX4 默认日志通常不包含完整 P/D 输出分项；分析器会将其标为不可用，不做反推。频谱也不会解释
+Nyquist 频率以上的内容。详细速率控制分析应使用飞控推荐的高采样日志配置，并确保两次对比飞行的
+机动、载荷、电池、天气和日志配置可比。
 
 ## 测试
 
-无真机时用 SITL 仿真验证：
+不连接真机即可运行安全工作流测试：
 
 ```bash
-# 安装 ArduPilot SITL 后
-sim_vehicle.py -v ArduCopter --map --console
-# 另一终端
-echo '{"action":"get_info"}' | python bridge.py
+python -m unittest discover -v
 ```
 
-快速自检（不连无人机，验证协议层）：
+测试覆盖变更准备、精确确认、参数漂移拒绝、已解锁拒绝、写入失败自动回滚、显式回滚、飞前参数阻断和飞行控制工具不可用。
 
-```bash
-echo '' | python bridge.py                       # 空请求 → EMPTY_REQUEST
-echo 'not json' | python bridge.py               # 坏 JSON → INVALID_JSON
-echo '{"action":"takeoff"}' | python bridge.py   # 未确认 → NEEDS_CONFIRMATION
-echo '{"action":"xxx"}' | python bridge.py       # 未知动作 → UNKNOWN_ACTION + 可用列表
-python adapters/generic.py                       # 适配器演示（会尝试连无人机）
-```
+真机前必须先使用 ArduPilot/PX4 SITL 完成集成验证。当前仓库中的单元测试不能替代 SITL 和实机地面测试。
+
+## 当前限制
+
+- 第一版安全参数规则以 ArduPilot 常见安全项为主；未知固件不会猜测参数语义。
+- PID、滤波器和 EKF 参数不会根据日志自动生成或写入；分析结果只提供可审计证据。
+- `MAV_PARAM_TYPE_REAL32` 仍是初版写入路径；不同参数协议和类型需要继续扩展。
+- HTTP 模式暂无鉴权，只适合可信本机环境。
+- 飞前检查是诊断辅助，不能替代固件自身的 arming checks 和人工检查清单。
+
+## License
+
+MIT

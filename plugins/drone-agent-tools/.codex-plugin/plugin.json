@@ -1,0 +1,40 @@
+{
+  "name": "drone-agent-tools",
+  "version": "2.1.0+codex.20260818140927",
+  "description": "Safe MAVLink preflight checks, native PID analysis, and audited parameter changes.",
+  "author": {
+    "name": "Xyxiaoyan",
+    "url": "https://github.com/Xyxiaoyan"
+  },
+  "homepage": "https://github.com/Xyxiaoyan/drone-agent-tools",
+  "repository": "https://github.com/Xyxiaoyan/drone-agent-tools",
+  "license": "MIT",
+  "keywords": [
+    "drone",
+    "mavlink",
+    "ardupilot",
+    "px4",
+    "diagnostics",
+    "safety"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Drone Agent Tools",
+    "shortDescription": "Safe drone diagnostics and audited parameter tuning",
+    "longDescription": "Connect Codex to a local MAVLink vehicle for read-only preflight checks, native ArduPilot/PX4 PID log analysis, conservative parameter diagnostics, and confirmed parameter changes with snapshots, verification, and rollback.",
+    "developerName": "Xyxiaoyan",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write with confirmation"
+    ],
+    "websiteURL": "https://github.com/Xyxiaoyan/drone-agent-tools",
+    "defaultPrompt": [
+      "Run a safe preflight check on my connected drone.",
+      "Analyze this flight log and explain the safety findings.",
+      "Compare PID tracking in these two equivalent flight logs.",
+      "Review these parameters without changing the aircraft."
+    ]
+  }
+}

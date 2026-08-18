@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "drone-agent-tools"
+version = "2.1.0"
+description = "Safe MAVLink diagnostics, log analysis, preflight checks, and audited parameter changes"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = ["pymavlink>=2.4.41"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.9"]
+ulog = ["pyulog>=1.1"]
+langchain = ["langchain-core>=0.3", "pydantic>=2"]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[project.scripts]
+drone-diagnostic-bridge = "bridge:main"
+drone-diagnostic-mcp = "mcp_server:main"
+
+[tool.setuptools]
+py-modules = ["bridge", "mcp_server"]
+
+[tool.setuptools.data-files]
+"share/drone-agent-tools" = ["manifest.json"]
+
+[tool.setuptools.packages.find]
+include = ["drone_agent*", "adapters*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
